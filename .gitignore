@@ -85,6 +85,8 @@ target/
 __pycache__/
 local_settings.py
 
-.env
+.env*
 db.sqlite3
 .vscode/
+.pytest_cache/
+.ruff_cache/

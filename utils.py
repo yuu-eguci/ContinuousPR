@@ -4,7 +4,7 @@ Python やるときにいつもあって欲しい自分用モジュールです�
 以下、できること。
 
 # Dependencies
-pipenv install python-dotenv slack_sdk
+pip install -r requirements.txt
 
 # logger の取得。
 logger = utils.get_my_logger(__name__)
@@ -14,16 +14,20 @@ utils.send_slack_message(message)
 """
 
 # Built-in modules.
-import logging
 import datetime
+import logging
+from zoneinfo import ZoneInfo
 
 # Third-party modules.
-import pytz
 from slack_sdk import WebClient
 from slack_sdk.errors import SlackApiError
+from slack_sdk.http_retry.builtin_handlers import RateLimitErrorRetryHandler
 
 # User modules.
 import consts
+
+# Slack api の接続先のデフォルトです。
+DEFAULT_SLACK_API_URL = 'https://slack.com/api/'
 
 
 def get_my_logger(logger_name: str) -> logging.Logger:
@@ -37,13 +41,6 @@ def get_my_logger(logger_name: str) -> logging.Logger:
         logging.Logger: モジュール用のロガー。
     """
 
-    """
-    メインの処理とは別に関係ない。
-
-    Returns:
-        Logger -- モジュール用のロガー。
-    """
-
     # ルートロガーを作成します。ロガーはモジュールごとに分けるもの。
     logger = logging.getLogger(logger_name)
     # ルートロガーのログレベルは DEBUG。
@@ -54,8 +51,8 @@ def get_my_logger(logger_name: str) -> logging.Logger:
     handler.setLevel(logging.DEBUG)
     # ログフォーマットをハンドラに設定します。
     formatter = logging.Formatter(
-        # NOTE: 改行は逆に見づらいので E501 を無視します。
-        '%(asctime)s - %(levelname)s - %(filename)s - %(name)s - %(funcName)s - %(message)s')  # noqa: E501
+        # NOTE: 改行は逆に見づらいので 1 行で書きます。
+        '%(asctime)s - %(levelname)s - %(filename)s - %(name)s - %(funcName)s - %(message)s')
     handler.setFormatter(formatter)
     # ハンドラをロガーへセットします。
     logger.addHandler(handler)
@@ -64,20 +61,28 @@ def get_my_logger(logger_name: str) -> logging.Logger:
     return logger
 
 
-def send_slack_message(message: str) -> None:
+def send_slack_message(message: str) -> bool:
     """slack_sdk を用いたメッセージ送信を行います。
-    Document: https://github.com/slackapi/python-slack-sdk/blob/main/tutorial/01-creating-the-slack-app.md  # noqa: E501
+    Document: https://github.com/slackapi/python-slack-sdk
 
     Args:
         message (str): 送信したいメッセージ。
+
+    Returns:
+        bool: 送信できたら True。
     """
 
-    slack_client = WebClient(token=consts.SLACK_BOT_TOKEN)
+    # NOTE: SLACK_API_URL で接続先を変えられます (ローカルの stub 用)。
+    slack_client = WebClient(token=consts.get_env('SLACK_BOT_TOKEN'),
+                             base_url=consts.get_env('SLACK_API_URL', required=False) or DEFAULT_SLACK_API_URL)
+    # NOTE: rate limit (429) のときは Retry-After だけ待って 1 回だけ送り直します。
+    #       429 のときは投稿されていないので、送り直しても重複しません。
+    slack_client.retry_handlers.append(RateLimitErrorRetryHandler(max_retry_count=1))
 
     try:
         # NOTE: unfurl_links は時折鬱陶しいと思っている「リンクの展開機能」です。不要です。 False.
         slack_client.chat_postMessage(
-            channel=consts.SLACK_MESSAGE_CHANNEL,
+            channel=consts.get_env('SLACK_MESSAGE_CHANNEL'),
             text=message,
             unfurl_links=False)
         # 返却値の確認は行いません。
@@ -87,10 +92,10 @@ def send_slack_message(message: str) -> None:
         #       - & -> &amp; エスケープが起こる
         # assert response['message']['text'] == message
     except SlackApiError as e:
-        assert e.response['ok'] is False
         # str like 'invalid_auth', 'channel_not_found'
-        assert e.response['error']
         logger.error(f'Got an error: {e.response["error"]}')
+        return False
+    return True
 
 
 def get_today_jst(_format: str) -> str:
@@ -98,8 +103,7 @@ def get_today_jst(_format: str) -> str:
     NOTE: format はビルトインメソッドがあるので一応 underscore をつけています。
     """
 
-    TZ_JAPAN = pytz.timezone('Asia/Tokyo')
-    current_jst_time = datetime.datetime.now(tz=TZ_JAPAN)
+    current_jst_time = datetime.datetime.now(tz=ZoneInfo('Asia/Tokyo'))
     return current_jst_time.strftime(_format)
 
 
@@ -113,5 +117,3 @@ if __name__ == '__main__':
     logger.error('えろあ')
     logger.fatal('ふぇーたる(critical と同じっぽい)')
     logger.critical('くりてぃこぉ')
-
-    send_slack_message('Send Slack message test')

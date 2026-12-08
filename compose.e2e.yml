@@ -1,0 +1,48 @@
+# ローカルの stub server に向けて main.py を実行する動作確認用です。 e2e/run.sh から使います。
+# NOTE: e2e network は internal なので外に出られません。本物の GitHub / Slack には届きません。
+#       トークンはダミーの値です。 .env は読み込みません。
+services:
+  stub:
+    build:
+      context: .
+      target: app
+    command: python e2e/stub_server.py
+    networks: [e2e]
+  app:
+    build:
+      context: .
+      target: app
+    networks: [e2e]
+    # NOTE: 読み取り専用のファイルシステム (/tmp だけ書き込み可)、 Linux capabilities なし、権限の昇格なしで動かします。
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      GITHUB_API_URL: http://stub:8080
+      SLACK_API_URL: http://stub:8080/api/
+      OWNER: ok
+      REPO: e2e
+      TOKEN_REPO_SCOPE: fake-github-token-e2e
+      PR_BODY: e2e body
+      SLACK_BOT_TOKEN: fake-slack-token-e2e
+      SLACK_MESSAGE_CHANNEL: C-e2e
+      # 警告 (DeprecationWarning など) を見逃さないように、エラーとして扱います。
+      # NOTE: ResourceWarning は除きます。 slack_sdk が 429 を受けて送り直すとき、内部で閉じていない応答について出るためです。
+      PYTHONWARNINGS: error,ignore::ResourceWarning
+  app-offline:
+    build:
+      context: .
+      target: app
+    network_mode: none
+    # NOTE: 読み取り専用のファイルシステム (/tmp だけ書き込み可)、 Linux capabilities なし、権限の昇格なしで動かします。
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      PYTHONWARNINGS: error,ignore::ResourceWarning
+
+networks:
+  e2e:
+    internal: true

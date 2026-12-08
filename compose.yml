@@ -1,0 +1,19 @@
+services:
+  app:
+    build:
+      context: .
+      target: app
+    # NOTE: 読み取り専用のファイルシステム (/tmp だけ書き込み可)、 Linux capabilities なし、権限の昇格なしで動かします。
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    # .env があれば読み込みます。なくても動きます (--dry-run など)。
+    env_file:
+      - path: .env
+        required: false
+  test:
+    build:
+      context: .
+      target: test
+    command: sh -c "ruff check . && pytest -q"
